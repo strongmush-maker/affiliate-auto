@@ -188,16 +188,24 @@ SCHEMAS: dict[type[BaseModel], dict] = {
 
 def call(client, system: str, user: str, schema: type[BaseModel], effort: str):
     """Claude を呼び、スキーマどおりの結果を返す。断られた・壊れた場合は None。"""
-    with client.beta.messages.stream(
+    params = dict(
         model=MODEL,
         max_tokens=32000,
         system=system,
         messages=[{"role": "user", "content": user}],
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMAS[schema]}},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # 安全判定で断られたときは API 側で別モデルに切り替える
-    ) as stream:
-        resp = stream.get_final_message()
+    )
+    try:
+        with client.beta.messages.stream(
+            **params,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",  # 安全判定で断られたときは API 側で別モデルに切り替える
+        ) as stream:
+            resp = stream.get_final_message()
+    except TypeError as e:  # SDK が fallbacks に未対応の場合は、使わずに呼び直す
+        print(f"  (fallbacks なしで再実行: {e})")
+        with client.messages.stream(**params) as stream:
+            resp = stream.get_final_message()
     # 実際に使われたモデルの料金で費用を記録する（断られた場合も課金されうるので先に記録）
     pin, pout = PRICES.get(resp.model, DEFAULT_PRICE)
     usd = (resp.usage.input_tokens * pin + resp.usage.output_tokens * pout) / 1_000_000
@@ -309,7 +317,31 @@ def dummy_article(keyword: str) -> dict:
     }
 
 
+STATUS_FILE = ROOT / "status.json"
+
+
+def write_status(result: str, detail: str = "") -> None:
+    """最後の実行結果を保存する（GitHub にコミットされるので、ログを見なくても原因が分かる）"""
+    STATUS_FILE.write_text(json.dumps({
+        "time": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).isoformat(timespec="seconds"),
+        "result": result,
+        "detail": detail[:2000],
+        "model": MODEL,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
+    try:
+        code = run()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        write_status("error", f"{type(e).__name__}: {e}")
+        return 1
+    return code
+
+
+def run() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="API を呼ばずにダミー記事を作る")
     ap.add_argument("-n", type=int, default=GEN["posts_per_run"], help="今回作る記事数")
@@ -319,6 +351,7 @@ def main() -> int:
     if not args.dry_run:
         if not os.environ.get("ANTHROPIC_API_KEY"):
             print("ANTHROPIC_API_KEY が設定されていません", file=sys.stderr)
+            write_status("error", "ANTHROPIC_API_KEY が設定されていません（GitHub の Secrets を確認）")
             return 1
         import anthropic
         client = anthropic.Anthropic(max_retries=4)
@@ -328,6 +361,7 @@ def main() -> int:
     if client:
         print(f"今月の API 費用: ${spent_this_month():.2f} / 上限 ${BUDGET_USD:.2f}（{BUDGET['monthly_jpy']}円）")
         if not budget_left():
+            write_status("budget", f"今月の予算に達したため停止（${spent_this_month():.2f}）")
             return 0
         refill_keywords(client, rows)
         save_keywords(rows)
@@ -343,11 +377,8 @@ def main() -> int:
         tried += 1
         print(f"▶ {row['keyword']}")
         posts = existing_posts()
-        try:
-            data = dummy_article(row["keyword"]) if args.dry_run else write_one(client, row["keyword"], posts)
-        except Exception as e:  # API 障害などは次回に持ち越す
-            print(f"  ! エラー: {type(e).__name__}: {e}", file=sys.stderr)
-            return 1
+        # API 障害などの例外は main() で記録して終了し、このキーワードは次回に持ち越す
+        data = dummy_article(row["keyword"]) if args.dry_run else write_one(client, row["keyword"], posts)
         row["updated"] = now_jst().strftime("%Y-%m-%d")
         if not data:
             row["status"] = "failed"
@@ -364,6 +395,8 @@ def main() -> int:
         print(f"  ✓ 保存: content/posts/{data['slug']}.json")
 
     print(f"完了: {made} 件")
+    if not args.dry_run:
+        write_status("ok", f"作成 {made} 件 / 試行 {tried} 件 / 今月の費用 ${spent_this_month():.2f}")
     return 0
 
 
