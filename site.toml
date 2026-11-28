@@ -1,0 +1,28 @@
+# ===== サイト設定 =====
+# ここを書き換えるだけでジャンルやサイト名を変えられます。
+
+[site]
+name = "まなびのタネ"
+tagline = "子どもの知育・家庭学習グッズの選び方ガイド"
+# GitHub Pages の URL（リポジトリ変数 SITE_URL があればそちらが優先）
+base_url = "https://example.github.io/affiliate-auto"
+author = "まなびのタネ編集部"
+language = "ja"
+
+[amazon]
+# アソシエイトのトラッキングID（リポジトリ変数 AMAZON_TAG があればそちらが優先）
+tag = "yourtag-22"
+domain = "www.amazon.co.jp"
+
+[niche]
+theme = "子どもの知育・家庭学習グッズ（未就学児〜小学校低学年）"
+reader = "3〜10歳の子どもを持ち、家庭学習や知育玩具・教材選びに迷っている保護者"
+
+[generation]
+# 品質重視なら claude-opus-5-5、費用を下げたいなら claude-sonnet-5-5
+model = "claude-opus-5-5"
+posts_per_run = 1
+min_chars = 2500
+# 未着手キーワードがこの数を下回ったら、AI が新しいキーワードを補充する
+refill_threshold = 5
+refill_count = 20
