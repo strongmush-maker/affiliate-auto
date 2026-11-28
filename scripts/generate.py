@@ -27,6 +27,46 @@ GEN = CONFIG["generation"]
 NICHE = CONFIG["niche"]
 MODEL = os.environ.get("CLAUDE_MODEL") or GEN["model"]
 
+# ---------- 予算管理 ----------
+BUDGET = CONFIG["budget"]
+BUDGET_USD = BUDGET["monthly_jpy"] / BUDGET["usd_jpy"]
+SPEND_FILE = ROOT / "spend.json"
+# 100万トークンあたりの料金（ドル）: (入力, 出力)。表にないモデルは高めの料金で計算する
+PRICES = {
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-4-8": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.1, 0.5),
+}
+DEFAULT_PRICE = (10.0, 50.0)
+
+
+def month_key() -> str:
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m")
+
+
+def load_spend() -> dict:
+    return json.loads(SPEND_FILE.read_text(encoding="utf-8")) if SPEND_FILE.exists() else {}
+
+
+def spent_this_month() -> float:
+    return load_spend().get(month_key(), 0.0)
+
+
+def add_spend(usd: float) -> None:
+    data = load_spend()
+    data[month_key()] = round(data.get(month_key(), 0.0) + usd, 4)
+    SPEND_FILE.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def budget_left() -> bool:
+    spent = spent_this_month()
+    ok = spent + BUDGET["reserve_usd"] <= BUDGET_USD
+    if not ok:
+        print(f"今月の予算に達しました（使用 ${spent:.2f} / 上限 ${BUDGET_USD:.2f} ≒ {BUDGET['monthly_jpy']}円）。記事作成をスキップします")
+    return ok
+
 
 # ---------- 出力スキーマ ----------
 class Product(BaseModel):
@@ -158,6 +198,10 @@ def call(client, system: str, user: str, schema: type[BaseModel], effort: str):
         fallbacks="default",  # 安全判定で断られたときは API 側で別モデルに切り替える
     ) as stream:
         resp = stream.get_final_message()
+    # 実際に使われたモデルの料金で費用を記録する（断られた場合も課金されうるので先に記録）
+    pin, pout = PRICES.get(resp.model, DEFAULT_PRICE)
+    usd = (resp.usage.input_tokens * pin + resp.usage.output_tokens * pout) / 1_000_000
+    add_spend(usd)
     if resp.stop_reason == "refusal":
         print(f"  ! refusal: {getattr(resp.stop_details, 'category', None)}")
         return None
@@ -165,7 +209,7 @@ def call(client, system: str, user: str, schema: type[BaseModel], effort: str):
         print("  ! max_tokens に達したため破棄")
         return None
     u = resp.usage
-    print(f"  tokens in={u.input_tokens} out={u.output_tokens}")
+    print(f"  tokens in={u.input_tokens} out={u.output_tokens} 費用 ${usd:.3f}（今月 ${spent_this_month():.2f}）")
     text = next((b.text for b in resp.content if b.type == "text"), "")
     try:
         return schema.model_validate_json(text)
@@ -282,6 +326,9 @@ def main() -> int:
     POSTS_DIR.mkdir(parents=True, exist_ok=True)
     rows = load_keywords()
     if client:
+        print(f"今月の API 費用: ${spent_this_month():.2f} / 上限 ${BUDGET_USD:.2f}（{BUDGET['monthly_jpy']}円）")
+        if not budget_left():
+            return 0
         refill_keywords(client, rows)
         save_keywords(rows)
 
@@ -291,6 +338,8 @@ def main() -> int:
             break
         if row["status"] != "pending":
             continue
+        if client and not budget_left():
+            break
         tried += 1
         print(f"▶ {row['keyword']}")
         posts = existing_posts()

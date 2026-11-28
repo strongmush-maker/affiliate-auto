@@ -58,6 +58,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add content keywords.csv
+          if [ -f spend.json ]; then git add spend.json; fi
           if git diff --cached --quiet; then
             echo "変更なし"
           else
