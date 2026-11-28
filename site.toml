@@ -5,7 +5,7 @@
 name = "まなびのタネ"
 tagline = "子どもの知育・家庭学習グッズの選び方ガイド"
 # GitHub Pages の URL（リポジトリ変数 SITE_URL があればそちらが優先）
-base_url = "https://example.github.io/affiliate-auto"
+base_url = "https://strongmush-maker.github.io/affiliate-auto"
 author = "まなびのタネ編集部"
 language = "ja"
 
