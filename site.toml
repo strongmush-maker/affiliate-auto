@@ -11,7 +11,7 @@ language = "ja"
 
 [amazon]
 # アソシエイトのトラッキングID（リポジトリ変数 AMAZON_TAG があればそちらが優先）
-tag = "yourtag-22"
+tag = "manabinotan08-22"
 domain = "www.amazon.co.jp"
 
 [niche]
