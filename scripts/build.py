@@ -60,6 +60,11 @@ def render_body(post: dict) -> str:
     return markdown.markdown(md_text, extensions=["tables", "sane_lists"])
 
 
+def verification_tag() -> str:
+    code = SITE.get("google_site_verification", "")
+    return f'<meta name="google-site-verification" content="{E(code)}">' if code else ""
+
+
 def layout(title: str, body: str, *, description: str = "", canonical: str = "", og_type: str = "website",
            extra_head: str = "") -> str:
     full_title = title if title == NAME else f"{title} | {NAME}"
@@ -78,6 +83,7 @@ def layout(title: str, body: str, *, description: str = "", canonical: str = "",
 <meta property="og:site_name" content="{E(NAME)}">
 <link rel="alternate" type="application/rss+xml" title="{E(NAME)}" href="{url('feed.xml')}">
 <link rel="stylesheet" href="{url('style.css')}">
+{verification_tag()}
 {extra_head}
 </head>
 <body>

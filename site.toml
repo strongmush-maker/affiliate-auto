@@ -8,6 +8,8 @@ tagline = "子どもの知育・家庭学習グッズの選び方ガイド"
 base_url = "https://strongmush-maker.github.io/affiliate-auto"
 author = "まなびのタネ編集部"
 language = "ja"
+# Google Search Console の所有権確認コード
+google_site_verification = "e6qEFP6puykaobAWPVW6g5AvMe0BdypI9bIkdrXbS-c"
 
 [amazon]
 # アソシエイトのトラッキングID（リポジトリ変数 AMAZON_TAG があればそちらが優先）
